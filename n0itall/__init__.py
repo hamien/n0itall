@@ -6,6 +6,7 @@ from .netinfo import network_info
 from .pingmon import ping_monitor
 from .portscan import port_scanner
 from .scanner import network_scanner
+from .tlscheck import tls_check
 from .trace import traceroute
 from .ui import BANNER, CYAN, DIM, c, choose
 
@@ -21,6 +22,7 @@ TOOLS = [
     ("Traceroute", traceroute),
     ("DNS lookup", dns_lookup),
     ("My network info", network_info),
+    ("TLS certificate check", tls_check),
 ]
 
 

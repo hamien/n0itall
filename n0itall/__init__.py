@@ -2,6 +2,7 @@
 
 from .discovery import service_discovery
 from .dnstool import dns_lookup
+from .netinfo import network_info
 from .pingmon import ping_monitor
 from .portscan import port_scanner
 from .scanner import network_scanner
@@ -19,6 +20,7 @@ TOOLS = [
     ("Ping monitor", ping_monitor),
     ("Traceroute", traceroute),
     ("DNS lookup", dns_lookup),
+    ("My network info", network_info),
 ]
 
 

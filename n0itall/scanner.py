@@ -6,7 +6,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from .net import local_interfaces, nameservers, neighbor, ping, resolve_name, tcp_probe, vendor
-from .ui import BOLD, CYAN, DIM, RED, USE_COLOR, YELLOW, ask, c, choose, fit, zebra
+from . import store
+from .ui import BOLD, CYAN, DIM, GREEN, RED, YELLOW, ask, c, choose, clear_line, fit, progress, zebra
 
 # ───────────────────────────── network scanner ──────────────────────────────
 
@@ -127,6 +128,7 @@ def network_scanner():
     print(c(RULE, DIM))
 
     found = matches = done = 0
+    results, complete = [], False
     started = time.monotonic()
     pool = ThreadPoolExecutor(max_workers=min(96, total))
     try:
@@ -139,14 +141,17 @@ def network_scanner():
                 found += 1
                 name = host["name"] or ""
                 maker = vendor(host["mac"])
+                results.append({
+                    "ip": str(ip), "mac": host["mac"], "ports": host["ports"],
+                    "name": host["name"], "vendor": maker,
+                    "rtt": host["rtt"], "ttl": host["ttl"],
+                })
             hit = search in name.lower() or search in maker.lower()  # "" matches all
             if host is None or not hit:
                 # Empty or filtered-out addresses get no row, just a transient progress line.
-                if USE_COLOR:
-                    print(c(f"\r\033[K  checked {done}/{total} ...", DIM), end="", flush=True)
+                progress(f"checked {done}/{total} ...")
                 continue
-            if USE_COLOR:
-                print("\r\033[K", end="")
+            clear_line()
             matches += 1
             row = COLS.format(
                 str(ip),
@@ -158,15 +163,63 @@ def network_scanner():
                 host["ttl"] if host["ttl"] is not None else "-",
             )
             print(zebra(row, matches))
+        complete = True
     except KeyboardInterrupt:
         print(c("\nScan interrupted.", YELLOW))
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
-        if USE_COLOR:
-            print("\r\033[K", end="")
+        clear_line()
 
     print(c(RULE, DIM))
     summary = f"{found} host(s) found in {done}/{total} addresses, {time.monotonic() - started:.1f}s"
     if search:
         summary += f", {matches} shown matching '{search}'"
     print(c(summary, BOLD))
+
+    record = store.make_record(f"{first} - {last}", results, complete)
+    store.save_last(record)
+    if complete:
+        show_changes(record)
+    after_scan_menu(record)
+
+
+def show_changes(record):
+    """New-device detection: compare against the saved baseline for this range."""
+    baseline = store.load_baseline(record["range"])
+    if not baseline:
+        return
+    new, gone, moved = store.diff(baseline, record)
+    print(f"\n{c('Changes since baseline', BOLD)} "
+          f"{c(baseline['time'] + ', ' + str(len(baseline['hosts'])) + ' device(s)', DIM)}")
+    if not (new or gone or moved):
+        print("  No changes.")
+        return
+
+    def line(mark, colour, h, extra=""):
+        print(c(f"  {mark:<7} {h['ip']:<15}  {h.get('mac') or '-':<17}  "
+                f"{fit(h.get('name') or '-', 30):<30}  {fit(h.get('vendor') or '-', 26)}{extra}",
+                colour))
+
+    for h in new:
+        line("+ NEW", GREEN, h)
+    for h in gone:
+        line("- GONE", RED, h)
+    for old, h in moved:
+        line("~ MOVED", YELLOW, h, f"  (was {old['ip']})")
+
+
+def after_scan_menu(record):
+    if not record["hosts"]:
+        return
+    while True:
+        options = [("Done", None), ("Export to CSV", "csv"), ("Export to JSON", "json")]
+        if record["complete"]:
+            options.append(("Save as baseline for new-device detection", "baseline"))
+        action = choose("Scan saved as last scan. Next", options)
+        if action is None:
+            return
+        if action == "baseline":
+            if store.save_baseline(record):
+                print(f"  Baseline saved for {record['range']} ({len(record['hosts'])} devices).")
+        elif path := store.export(record, action):
+            print(f"  Wrote {path}")

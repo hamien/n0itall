@@ -38,7 +38,8 @@ The subnet calculator:
 6. **DNS lookup** – A, AAAA, MX, TXT, PTR and other records against the system
    resolver, a chosen server, or a comparison with public resolvers.
 7. **WHOIS lookup** – for a domain name: registrar, registrant (when the
-   registrar publishes it), creation and expiry dates and name servers. For an
+   registrar publishes it), creation and expiry dates and name servers, then
+   the address the name resolves to and who hosts it. For an
    IP address: the organisation that owns the block and the network (cloud or
    ISP) that operates it.
 8. **My network info** – interfaces, gateway and DNS servers; on request also

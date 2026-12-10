@@ -272,6 +272,7 @@ def lookup_domain(name):
     row("DNSSEC", None if signed is None else "signed" if signed else "unsigned")
     row("Abuse contact", contact(data, "abuse").get("email"))
     row("Source", source, DIM)
+    return True
 
 
 WHOIS_LABELS = [
@@ -334,6 +335,7 @@ def domain_fallback(labels, reason):
         for line in text.splitlines():
             if line.strip() and not line.lstrip().startswith(("%", "#")):
                 print(f"   {line.rstrip()}")
+    return True
 
 
 # ────────────────────────────────── IPs ─────────────────────────────────────
@@ -401,10 +403,11 @@ def special(ip):
     return None
 
 
-def lookup_ip(ip):
+def lookup_ip(ip, gap=True):
     servers = nameservers()
     if kind := special(ip):
-        print()
+        if gap:
+            print()
         row("Address", ip)
         row("Type", kind)
         print(c("\n   Not registered to anyone, so there is no owner to look up.", DIM))
@@ -418,7 +421,8 @@ def lookup_ip(ip):
         print(c(f"\n   No answer for {ip} ({host}).", RED))
         return
     data = data or {}
-    print()
+    if gap:
+        print()
     row("Address", ip)
     row("Reverse DNS", name)
     registrant = contact(data, "registrant")
@@ -442,6 +446,43 @@ def lookup_ip(ip):
     row("Source", host if data else "Team Cymru (DNS)", DIM)
 
 
+def hosting(name):
+    """Where a name points: resolve it, then say who owns those addresses."""
+    progress(f"resolving {name} ...")
+    canonical, ips = name, []
+    try:
+        canonical, _, ips = socket.gethostbyname_ex(name)
+    except (OSError, UnicodeError):
+        pass
+    if not ips:
+        try:
+            ips = list(dict.fromkeys(i[4][0] for i in socket.getaddrinfo(name, None)))
+        except (OSError, UnicodeError):
+            ips = []
+    clear_line()
+    print(c(f"\n Hosting: where {name} points", BOLD))
+    if not ips:
+        print(c("\n   This name does not resolve to an IP address (no website on the bare name,\n"
+                "   or it is only used for email). Try it with www. in front.", DIM))
+        return
+    canonical = canonical.rstrip(".").lower()
+    if canonical != name:
+        print()
+        row("Alias of", canonical)
+    ips = list(dict.fromkeys(ips))
+    lookup_ip(ipaddress.ip_address(ips[0]), gap=canonical == name)
+    if len(ips) > 1:
+        servers = nameservers()
+        print(c(f"\n   It also resolves to {len(ips) - 1} more address{'es' if len(ips) > 2 else ''}:", DIM))
+        for text in ips[1:6]:
+            ip = ipaddress.ip_address(text)
+            asn = {} if special(ip) else asn_info(ip, servers)
+            who = f"{asn.get('name') or 'unknown'}  (AS{asn['asn']})" if asn else (special(ip) or "unknown")
+            print(f"   {text:<15}  {who}")
+        if len(ips) > 6:
+            print(c(f"   ... and {len(ips) - 6} more", DIM))
+
+
 def whois_lookup():
     while True:
         target = clean_target(ask("Domain name or IP address (e.g. example.com or 8.8.8.8)"))
@@ -453,6 +494,7 @@ def whois_lookup():
         if "." not in target or not re.fullmatch(r"[^\s/\\:]+", target):
             print(c("  Not a domain name or IP address.", RED))
             return
-        lookup_domain(target)
+        if lookup_domain(target):
+            hosting(target)
     else:
         lookup_ip(ip)

@@ -14,7 +14,7 @@ from .whois import whois_lookup
 from .wol import wake_on_lan
 from .ui import BANNER, CYAN, DIM, c, choose
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 
 # ───────────────────────────── main menu ────────────────────────────────────
 

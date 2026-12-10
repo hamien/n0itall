@@ -184,11 +184,15 @@ PORTS = {
 REFUSED = {errno.ECONNREFUSED, getattr(errno, "WSAECONNREFUSED", errno.ECONNREFUSED)}
 
 
-def tcp_probe(ip, timeout=0.6):
-    """Non-blocking connect to common ports. Returns (open_ports, host_responded)."""
+def tcp_connect_many(ip, ports, timeout=0.6):
+    """Non-blocking connect to many ports at once.
+
+    Returns (open_ports, refused_ports); anything in neither list timed out
+    (filtered). Keep batches under ~200 ports (Windows select() limit).
+    """
     sel = selectors.DefaultSelector()
-    open_ports, responded = [], False
-    for port in PORTS:
+    open_ports, refused = [], []
+    for port in ports:
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         s.setblocking(False)
         try:
@@ -202,15 +206,28 @@ def tcp_probe(ip, timeout=0.6):
             err = key.fileobj.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
             if err == 0:
                 open_ports.append(key.data)
-                responded = True
-            elif err in REFUSED:  # ECONNREFUSED: closed port, but a live host answered
-                responded = True
+            elif err in REFUSED:  # closed port, but a live host answered
+                refused.append(key.data)
             sel.unregister(key.fileobj)
             key.fileobj.close()
     for key in list(sel.get_map().values()):
         key.fileobj.close()
     sel.close()
-    return sorted(open_ports), responded
+    return sorted(open_ports), sorted(refused)
+
+
+def tcp_probe(ip, timeout=0.6):
+    """Quick check of the common PORTS. Returns (open_ports, host_responded)."""
+    open_ports, refused = tcp_connect_many(ip, PORTS, timeout)
+    return open_ports, bool(open_ports or refused)
+
+
+def resolve_target(text):
+    """Hostname or IP text -> IPv4 address string, or None."""
+    try:
+        return socket.gethostbyname(text.strip())
+    except (OSError, UnicodeError):
+        return None
 
 
 # ───────────────────────────── name resolution ──────────────────────────────

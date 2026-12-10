@@ -1,5 +1,6 @@
 """n0it@ll - a simple terminal networking toolkit (stdlib only, no root needed)."""
 
+from .portscan import port_scanner
 from .scanner import network_scanner
 from .ui import BANNER, CYAN, DIM, c, choose
 
@@ -9,6 +10,7 @@ __version__ = "0.1.0"
 
 TOOLS = [
     ("Local network scanner", network_scanner),
+    ("Port scanner", port_scanner),
 ]
 
 

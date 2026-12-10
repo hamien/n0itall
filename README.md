@@ -66,6 +66,62 @@ pipx install git+https://github.com/hamien/n0itall
 uv tool install git+https://github.com/hamien/n0itall
 ```
 
+### Windows, step by step
+
+Windows support is written but has not yet been tested on a real Windows
+machine; please report anything that does not work.
+
+1. **Install Python 3.8 or newer.** Open PowerShell and run:
+
+   ```
+   winget install Python.Python.3.13
+   ```
+
+   Or download it from <https://www.python.org/downloads/windows/> and tick
+   **"Add python.exe to PATH"** in the installer. Close and reopen PowerShell,
+   then check it works:
+
+   ```
+   py --version
+   ```
+
+2. **Install pipx** (it puts the `n0itall` command on your PATH):
+
+   ```
+   py -m pip install --user pipx
+   py -m pipx ensurepath
+   ```
+
+   Close and reopen PowerShell so the PATH change takes effect.
+
+3. **Install n0it@ll.** This form needs no Git installed:
+
+   ```
+   pipx install https://github.com/hamien/n0itall/archive/refs/heads/main.zip
+   ```
+
+4. **Run it:**
+
+   ```
+   n0itall
+   ```
+
+Notes for Windows:
+
+- Use **Windows Terminal** (the default on Windows 11) for correct colours and
+  line-drawing characters.
+- If Windows Defender Firewall asks whether to allow Python on the network,
+  allow it for **private networks**; otherwise scans, service discovery and
+  Wake-on-LAN may see nothing.
+- No administrator rights are needed to install or run.
+- **Updating:** when the app reports a new version it prints an install
+  command instead of updating itself, because Windows cannot replace a running
+  program. Quit n0it@ll, paste that command into PowerShell, then start it
+  again.
+- **Without pipx:** `py -m pip install --user https://github.com/hamien/n0itall/archive/refs/heads/main.zip`
+  then run it with `py -m n0itall`.
+- **Uninstall:** `pipx uninstall n0itall`.
+
 ### From a wheel file (no GitHub access needed)
 
 Build once on any machine, then copy the `.whl` from `dist/` to the target machine:

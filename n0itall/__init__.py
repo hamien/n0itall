@@ -4,6 +4,7 @@ from .discovery import service_discovery
 from .pingmon import ping_monitor
 from .portscan import port_scanner
 from .scanner import network_scanner
+from .trace import traceroute
 from .ui import BANNER, CYAN, DIM, c, choose
 
 __version__ = "0.1.0"
@@ -15,6 +16,7 @@ TOOLS = [
     ("Port scanner", port_scanner),
     ("Service discovery (mDNS / UPnP)", service_discovery),
     ("Ping monitor", ping_monitor),
+    ("Traceroute", traceroute),
 ]
 
 

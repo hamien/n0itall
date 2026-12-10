@@ -2,6 +2,18 @@
 
 A simple terminal networking toolkit. Pure Python, no dependencies, no root/admin needed.
 
+## Screenshots
+
+<img src="docs/screenshots/menu.png" alt="Banner and tool menu" width="520">
+
+The local network scanner (the devices shown are made-up sample data):
+
+<img src="docs/screenshots/scan.png" alt="Local network scanner results" width="820">
+
+The subnet calculator:
+
+<img src="docs/screenshots/subnet.png" alt="Subnet calculator" width="520">
+
 ## Tools
 
 1. **Local network scanner** – sweeps your current LAN or any other range and
@@ -106,8 +118,9 @@ Notes for Linux:
 
 ### Windows
 
-Windows support is written but has not yet been tested on a real Windows
-machine; please report anything that does not work.
+The install steps below work in both Command Prompt and PowerShell. The tools
+themselves have had little testing on Windows; please report anything that
+does not work.
 
 1. **Install Python 3.8 or newer.** Open PowerShell and run:
 
@@ -130,15 +143,17 @@ machine; please report anything that does not work.
    py -m pipx ensurepath
    ```
 
-   Close and reopen PowerShell so the PATH change takes effect.
-
 3. **Install n0it@ll.** This form needs no Git installed:
 
    ```
-   pipx install https://github.com/hamien/n0itall/archive/refs/heads/main.zip
+   py -m pipx install https://github.com/hamien/n0itall/archive/refs/heads/main.zip
    ```
 
-4. **Run it:**
+4. **Close the window and open a new one.** The PATH change from step 2 only
+   reaches windows opened after it, so `pipx` and `n0itall` are "not
+   recognized" until you do this.
+
+5. **Run it:**
 
    ```
    n0itall

@@ -8,6 +8,7 @@ from .portscan import port_scanner
 from .scanner import network_scanner
 from .tlscheck import tls_check
 from .trace import traceroute
+from .wol import wake_on_lan
 from .ui import BANNER, CYAN, DIM, c, choose
 
 __version__ = "0.1.0"
@@ -23,6 +24,7 @@ TOOLS = [
     ("DNS lookup", dns_lookup),
     ("My network info", network_info),
     ("TLS certificate check", tls_check),
+    ("Wake-on-LAN", wake_on_lan),
 ]
 
 

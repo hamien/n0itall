@@ -53,7 +53,10 @@ def subnet_calculator():
     for label, value in rows:
         print(f"   {c(f'{label:<13}', BOLD)} {value}")
 
-    answer = ask("\nSplit into smaller subnets of prefix length (e.g. 26, Enter to skip)").lstrip("/")
+    if net.prefixlen == 32:
+        return
+    print()
+    answer = ask("Split into smaller subnets of prefix length (e.g. 26, Enter to skip)").lstrip("/")
     if not answer:
         return
     if not answer.isdigit() or not net.prefixlen < int(answer) <= 32:

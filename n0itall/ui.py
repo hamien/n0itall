@@ -47,7 +47,7 @@ def choose(title, options):
     """Numbered menu. options = [(label, value)]. Returns the chosen value."""
     print(f"\n{c(title, BOLD)}")
     for i, (label, _) in enumerate(options, 1):
-        print(f"  {c(str(i), CYAN)}) {label}")
+        print(f"  {c(f'{i:>{len(str(len(options)))}}', CYAN)}) {label}")
     while True:
         answer = ask("Select", "1")
         if answer.lower() in ("q", "quit") and options[-1][1] is None:

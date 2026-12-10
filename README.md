@@ -4,10 +4,47 @@ A simple terminal networking toolkit. Pure Python, no dependencies, no root/admi
 
 ## Tools
 
-- **Local network scanner** – sweeps your current LAN or any other range and
-  lists each live host's IP, MAC, open common ports, device name, vendor,
-  ping time and TTL. An optional text filter shows only rows whose name or
-  vendor contains the text.
+1. **Local network scanner** – sweeps your current LAN or any other range and
+   lists each live host's IP, MAC, open common ports, device name, vendor,
+   ping time and TTL. An optional text filter shows only rows whose name or
+   vendor contains the text. Every scan is kept as the "last scan"; afterwards
+   it can be exported to CSV/JSON or saved as a **baseline**. Later scans of
+   the same range then report new, gone and moved devices.
+2. **Port scanner** – scans ports 1-1024 (or any list/range, or `all`) on one
+   host and shows what is answering on each open port (SSH version, web server
+   header, TLS).
+3. **Service discovery** – lists what devices advertise about themselves over
+   mDNS (printers, AirPlay, Chromecast, file shares…) and UPnP.
+4. **Ping monitor** – continuous ping of one or more hosts with live loss,
+   min/avg/max and jitter.
+5. **Traceroute** – hop-by-hop route with names and latency (wraps the system
+   `traceroute` / `tracepath` / `tracert`).
+6. **DNS lookup** – A, AAAA, MX, TXT, PTR and other records against the system
+   resolver, a chosen server, or a comparison with public resolvers.
+7. **My network info** – interfaces, gateway and DNS servers; on request also
+   internet reachability and public IP.
+8. **TLS certificate check** – subject, issuer, expiry and trust status of the
+   certificate on any host and port.
+9. **Wake-on-LAN** – sends a magic packet to a MAC address.
+10. **Subnet calculator** – network, mask, range and host count for a CIDR,
+    with optional splitting into smaller subnets.
+
+Tools that take a target accept a typed address or, on Enter, a pick from the
+last scan.
+
+### Saved data
+
+The last scan and baselines are stored in the user data folder:
+`~/.local/share/n0itall` (Linux), `~/Library/Application Support/n0itall`
+(macOS) or `%APPDATA%\n0itall` (Windows). Exports are written to the current
+folder.
+
+### What contacts the outside world
+
+Everything stays on your network except: DNS lookups in "compare" mode (sent
+to 1.1.1.1, 8.8.8.8 and 9.9.9.9), the optional internet/public-IP check in
+"My network info" (1.1.1.1 and api.ipify.org, asked each time), and any
+target you point a tool at yourself.
 
 ## Requirements
 
@@ -33,10 +70,10 @@ Build once on any machine, then copy the `.whl` from `dist/` to the target machi
 
 ```
 uv build            # or: python -m build
-pipx install n0itall-0.1.0-py3-none-any.whl
+pipx install n0itall-0.2.0-py3-none-any.whl
 ```
 
-Plain pip works too: `python -m pip install n0itall-0.1.0-py3-none-any.whl`
+Plain pip works too: `python -m pip install n0itall-0.2.0-py3-none-any.whl`
 (on Windows: `py -m pip install ...`).
 
 ### Without installing
@@ -61,6 +98,9 @@ n0itall
   `ifconfig`/`arp` on macOS, PowerShell/`arp` on Windows).
 - MAC addresses and vendors only appear for hosts on a network the machine is
   directly attached to.
+- Service discovery: UPnP replies arrive as unsolicited UDP, so a host
+  firewall may hide them; mDNS results are not affected.
+- Linux: install `traceroute` for better results than the `tracepath` fallback.
 - Windows: allow Python through the firewall prompt if one appears, and use
   Windows Terminal for the best colour rendering.
 - Set `NO_COLOR=1` to disable colours.

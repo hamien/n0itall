@@ -6,6 +6,7 @@ from .netinfo import network_info
 from .pingmon import ping_monitor
 from .portscan import port_scanner
 from .scanner import network_scanner
+from .subnet import subnet_calculator
 from .tlscheck import tls_check
 from .trace import traceroute
 from .wol import wake_on_lan
@@ -25,6 +26,7 @@ TOOLS = [
     ("My network info", network_info),
     ("TLS certificate check", tls_check),
     ("Wake-on-LAN", wake_on_lan),
+    ("Subnet calculator", subnet_calculator),
 ]
 
 

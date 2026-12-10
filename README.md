@@ -55,18 +55,56 @@ accept an update), and any target you point a tool at yourself.
 
 ## Install
 
-The command installed is `n0itall` (`@` is not usable in a command name on every platform).
+Pick your system below. Each ends with a `n0itall` command you can run from any
+terminal (`@` is not usable in a command name on every platform, so the command
+is spelled without it). All three use [pipx](https://pipx.pypa.io), which
+installs the app in its own environment and puts the command on your PATH.
 
-### From GitHub
+| System | Tested |
+|---|---|
+| Linux (Omarchy / Arch) | Yes |
+| Windows | Not yet on a real machine |
+| macOS | Not yet on a real machine |
 
-With [pipx](https://pipx.pypa.io) (recommended) or [uv](https://docs.astral.sh/uv/):
+### Linux (Omarchy / Arch)
 
-```
-pipx install git+https://github.com/hamien/n0itall
-uv tool install git+https://github.com/hamien/n0itall
-```
+Omarchy already includes Python and Git. Open a terminal and run:
 
-### Windows, step by step
+1. **Install pipx:**
+
+   ```
+   sudo pacman -S --needed python-pipx
+   pipx ensurepath
+   ```
+
+   Close and reopen the terminal so the PATH change takes effect.
+
+2. **Install n0it@ll:**
+
+   ```
+   pipx install git+https://github.com/hamien/n0itall
+   ```
+
+3. **Run it:**
+
+   ```
+   n0itall
+   ```
+
+Notes for Linux:
+
+- **Optional, better traceroute:** `sudo pacman -S --needed traceroute`.
+  Without it the Traceroute tool falls back to `tracepath`, which often stops
+  short of internet destinations.
+- **Firewall:** if `ufw` is active, mDNS service discovery still works but UPnP
+  replies are usually dropped.
+- **Other distributions:** install pipx with your package manager instead
+  (`sudo apt install pipx`, `sudo dnf install pipx`); steps 2 and 3 are the same.
+- **Prefer uv?** `uv tool install git+https://github.com/hamien/n0itall` works
+  the same way and self-updates too.
+- **Uninstall:** `pipx uninstall n0itall`.
+
+### Windows
 
 Windows support is written but has not yet been tested on a real Windows
 machine; please report anything that does not work.
@@ -120,6 +158,47 @@ Notes for Windows:
   again.
 - **Without pipx:** `py -m pip install --user https://github.com/hamien/n0itall/archive/refs/heads/main.zip`
   then run it with `py -m n0itall`.
+- **Uninstall:** `pipx uninstall n0itall`.
+
+### macOS
+
+macOS support is written but has not yet been tested on a real Mac; please
+report anything that does not work.
+
+1. **Install Homebrew** if you do not have it (check with `brew --version`).
+   Follow the one-line installer at <https://brew.sh>.
+
+2. **Install pipx.** Open Terminal and run:
+
+   ```
+   brew install pipx
+   pipx ensurepath
+   ```
+
+   Close and reopen Terminal so the PATH change takes effect.
+
+3. **Install n0it@ll.** This form needs no Git installed:
+
+   ```
+   pipx install https://github.com/hamien/n0itall/archive/refs/heads/main.zip
+   ```
+
+4. **Run it:**
+
+   ```
+   n0itall
+   ```
+
+Notes for macOS:
+
+- **Local Network permission:** the first scan may trigger a prompt asking
+  whether your terminal app may find devices on the local network. Allow it,
+  or scans and service discovery will find nothing. It can be changed later
+  under System Settings > Privacy & Security > Local Network.
+- **Without Homebrew:** run `xcode-select --install` to get Python, then
+  `python3 -m pip install --user pipx` and `python3 -m pipx ensurepath`, and
+  continue from step 3.
+- **Updating:** the app updates itself when you accept a new version.
 - **Uninstall:** `pipx uninstall n0itall`.
 
 ### From a wheel file (no GitHub access needed)

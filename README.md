@@ -10,6 +10,10 @@ The local network scanner (the devices shown are made-up sample data):
 
 <img src="docs/screenshots/scan.png" alt="Local network scanner results" width="820">
 
+WHOIS lookup of an IP address:
+
+<img src="docs/screenshots/whois.png" alt="WHOIS lookup of an IP address" width="520">
+
 The subnet calculator:
 
 <img src="docs/screenshots/subnet.png" alt="Subnet calculator" width="520">
@@ -33,14 +37,18 @@ The subnet calculator:
    `traceroute` / `tracepath` / `tracert`).
 6. **DNS lookup** – A, AAAA, MX, TXT, PTR and other records against the system
    resolver, a chosen server, or a comparison with public resolvers.
-7. **My network info** – interfaces, gateway and DNS servers; on request also
+7. **WHOIS lookup** – for a domain name: registrar, registrant (when the
+   registrar publishes it), creation and expiry dates and name servers. For an
+   IP address: the organisation that owns the block and the network (cloud or
+   ISP) that operates it.
+8. **My network info** – interfaces, gateway and DNS servers; on request also
    internet reachability and public IP.
-8. **TLS certificate check** – subject, issuer, expiry and trust status of the
+9. **TLS certificate check** – subject, issuer, expiry and trust status of the
    certificate on any host and port.
-9. **Wake-on-LAN** – sends a magic packet to a MAC address.
-10. **Subnet calculator** – network, mask, range and host count for a CIDR,
+10. **Wake-on-LAN** – sends a magic packet to a MAC address.
+11. **Subnet calculator** – network, mask, range and host count for a CIDR,
     with optional splitting into smaller subnets.
-11. **Check for updates** – see "Updating" below.
+12. **Check for updates** – see "Updating" below.
 
 Tools that take a target accept a typed address or, on Enter, a pick from the
 last scan.
@@ -56,7 +64,10 @@ folder.
 
 Everything stays on your network except: DNS lookups in "compare" mode (sent
 to 1.1.1.1, 8.8.8.8 and 9.9.9.9), the optional internet/public-IP check in
-"My network info" (1.1.1.1 and api.ipify.org, asked each time), the update
+"My network info" (1.1.1.1 and api.ipify.org, asked each time), WHOIS lookups
+(rdap.org and the registry or registrar it points to, WHOIS servers on port 43
+as a fallback, and Team Cymru's IP-to-network service through your DNS
+server; only the name or address you typed is sent), the update
 check (api.github.com, at most once a day at startup; github.com when you
 accept an update), and any target you point a tool at yourself.
 

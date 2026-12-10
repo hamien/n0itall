@@ -10,10 +10,11 @@ from .subnet import subnet_calculator
 from .tlscheck import tls_check
 from .trace import traceroute
 from .update import check_now, startup_check
+from .whois import whois_lookup
 from .wol import wake_on_lan
 from .ui import BANNER, CYAN, DIM, c, choose
 
-__version__ = "0.3.1"
+__version__ = "0.4.0"
 
 # ───────────────────────────── main menu ────────────────────────────────────
 
@@ -24,6 +25,7 @@ TOOLS = [
     ("Ping monitor", ping_monitor),
     ("Traceroute", traceroute),
     ("DNS lookup", dns_lookup),
+    ("WHOIS lookup", whois_lookup),
     ("My network info", network_info),
     ("TLS certificate check", tls_check),
     ("Wake-on-LAN", wake_on_lan),

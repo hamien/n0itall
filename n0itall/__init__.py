@@ -1,6 +1,7 @@
 """n0it@ll - a simple terminal networking toolkit (stdlib only, no root needed)."""
 
 from .discovery import service_discovery
+from .dnstool import dns_lookup
 from .pingmon import ping_monitor
 from .portscan import port_scanner
 from .scanner import network_scanner
@@ -17,6 +18,7 @@ TOOLS = [
     ("Service discovery (mDNS / UPnP)", service_discovery),
     ("Ping monitor", ping_monitor),
     ("Traceroute", traceroute),
+    ("DNS lookup", dns_lookup),
 ]
 
 

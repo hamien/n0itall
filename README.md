@@ -28,6 +28,7 @@ A simple terminal networking toolkit. Pure Python, no dependencies, no root/admi
 9. **Wake-on-LAN** – sends a magic packet to a MAC address.
 10. **Subnet calculator** – network, mask, range and host count for a CIDR,
     with optional splitting into smaller subnets.
+11. **Check for updates** – see "Updating" below.
 
 Tools that take a target accept a typed address or, on Enter, a pick from the
 last scan.
@@ -43,8 +44,9 @@ folder.
 
 Everything stays on your network except: DNS lookups in "compare" mode (sent
 to 1.1.1.1, 8.8.8.8 and 9.9.9.9), the optional internet/public-IP check in
-"My network info" (1.1.1.1 and api.ipify.org, asked each time), and any
-target you point a tool at yourself.
+"My network info" (1.1.1.1 and api.ipify.org, asked each time), the update
+check (api.github.com, at most once a day at startup; github.com when you
+accept an update), and any target you point a tool at yourself.
 
 ## Requirements
 
@@ -55,7 +57,7 @@ target you point a tool at yourself.
 
 The command installed is `n0itall` (`@` is not usable in a command name on every platform).
 
-### From GitHub (needs access to this private repo)
+### From GitHub
 
 With [pipx](https://pipx.pypa.io) (recommended) or [uv](https://docs.astral.sh/uv/):
 
@@ -70,10 +72,10 @@ Build once on any machine, then copy the `.whl` from `dist/` to the target machi
 
 ```
 uv build            # or: python -m build
-pipx install n0itall-0.2.0-py3-none-any.whl
+pipx install n0itall-0.3.0-py3-none-any.whl
 ```
 
-Plain pip works too: `python -m pip install n0itall-0.2.0-py3-none-any.whl`
+Plain pip works too: `python -m pip install n0itall-0.3.0-py3-none-any.whl`
 (on Windows: `py -m pip install ...`).
 
 ### Without installing
@@ -91,6 +93,30 @@ On Linux/macOS the checkout can also be run as `./n0it@ll`.
 ```
 n0itall
 ```
+
+## Updating
+
+At startup, at most once every 24 hours, n0it@ll asks GitHub whether a newer
+tagged release exists. If so it shows the new version and asks before
+installing anything; on yes it reinstalls itself the same way it was installed
+(pipx, uv or pip) and restarts. "Check for updates" in the menu does the same
+on demand.
+
+- Set `N0ITALL_NO_UPDATE_CHECK=1` to turn the startup check off. It is also
+  skipped when input is piped in.
+- Windows cannot replace a running program, so there the app prints the
+  install command to run after quitting.
+- A source checkout is never changed; update it with `git pull`.
+- The check needs the GitHub repository to be publicly readable.
+
+### Publishing a release
+
+1. Bump the version in both `pyproject.toml` and `n0itall/__init__.py`.
+2. Commit and push.
+3. Tag it and push the tag: `git tag v0.4.0 && git push --tags`.
+
+Only tags of the form `vX.Y.Z` are offered as updates; ordinary pushes to
+`main` are not.
 
 ## Platform notes
 

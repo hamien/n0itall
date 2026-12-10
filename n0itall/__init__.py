@@ -9,10 +9,11 @@ from .scanner import network_scanner
 from .subnet import subnet_calculator
 from .tlscheck import tls_check
 from .trace import traceroute
+from .update import check_now, startup_check
 from .wol import wake_on_lan
 from .ui import BANNER, CYAN, DIM, c, choose
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 # ───────────────────────────── main menu ────────────────────────────────────
 
@@ -27,12 +28,17 @@ TOOLS = [
     ("TLS certificate check", tls_check),
     ("Wake-on-LAN", wake_on_lan),
     ("Subnet calculator", subnet_calculator),
+    ("Check for updates", check_now),
 ]
 
 
 def main():
     print(c(BANNER, CYAN))
-    print(c("  networking toolkit\n", DIM))
+    print(c(f"  networking toolkit v{__version__}\n", DIM))
+    try:
+        startup_check()
+    except Exception:  # noqa: BLE001 - an update problem must never stop the app starting
+        pass
     while True:
         tool = choose("Tools", TOOLS + [("Quit", None)])
         if tool is None:

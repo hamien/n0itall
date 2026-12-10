@@ -254,35 +254,112 @@ def _read_name(data, pos):
     return ".".join(labels), (end if end is not None else pos)
 
 
-def ptr_query(ip, server, port, timeout=1.0, mdns=False):
-    """Reverse (PTR) lookup of ip against a DNS server or an mDNS responder."""
-    qname = b"".join(
-        bytes([len(p)]) + p.encode()
-        for p in ipaddress.ip_address(ip).reverse_pointer.split(".")
+RTYPES = {"A": 1, "NS": 2, "CNAME": 5, "SOA": 6, "PTR": 12, "MX": 15, "TXT": 16,
+          "AAAA": 28, "SRV": 33, "CAA": 257}
+RTYPE_NAMES = {v: k for k, v in RTYPES.items()}
+RCODES = {0: "NOERROR", 1: "FORMERR", 2: "SERVFAIL", 3: "NXDOMAIN", 4: "NOTIMP", 5: "REFUSED"}
+
+
+def encode_name(name):
+    return b"".join(
+        bytes([len(p)]) + p for p in name.rstrip(".").encode("idna" if name.isascii() else "utf-8").split(b".") if p
     ) + b"\0"
-    txid = os.urandom(2)
-    flags = b"\x00\x00" if mdns else b"\x01\x00"
-    qclass = 0x8001 if mdns else 0x0001  # mDNS: ask for a unicast reply
-    packet = txid + flags + struct.pack(">HHHH", 1, 0, 0, 0) + qname + struct.pack(">HH", 12, qclass)
+
+
+def build_query(questions, mdns=False, unicast=True):
+    """questions = [(name, rtype_number)]. Returns the raw DNS packet."""
+    qclass = 0x8001 if mdns and unicast else 0x0001  # mDNS: ask for a unicast reply
+    packet = os.urandom(2) + (b"\x00\x00" if mdns else b"\x01\x00")
+    packet += struct.pack(">HHHH", len(questions), 0, 0, 0)
+    for name, rtype in questions:
+        packet += encode_name(name) + struct.pack(">HH", rtype, qclass)
+    return packet
+
+
+def _rdata(data, pos, rtype, rdlen):
+    """Decode record data into (display_text, extra_dict)."""
+    raw = data[pos:pos + rdlen]
+    if rtype == 1 and rdlen == 4:
+        return socket.inet_ntoa(raw), {}
+    if rtype == 28 and rdlen == 16:
+        return str(ipaddress.IPv6Address(raw)), {}
+    if rtype in (2, 5, 12):
+        return _read_name(data, pos)[0], {}
+    if rtype == 15:
+        return f"{struct.unpack('>H', raw[:2])[0]} {_read_name(data, pos + 2)[0]}", {}
+    if rtype == 16:
+        parts, i = [], 0
+        while i < rdlen:
+            parts.append(raw[i + 1:i + 1 + raw[i]].decode("utf-8", "replace"))
+            i += 1 + raw[i]
+        return " ".join(f'"{p}"' for p in parts), {"txt": parts}
+    if rtype == 6:
+        mname, p = _read_name(data, pos)
+        rname, p = _read_name(data, p)
+        serial, refresh, retry, expire, minimum = struct.unpack(">IIIII", data[p:p + 20])
+        return f"{mname} {rname} serial={serial} refresh={refresh} retry={retry} expire={expire} min={minimum}", {}
+    if rtype == 33:
+        prio, weight, port = struct.unpack(">HHH", raw[:6])
+        target = _read_name(data, pos + 6)[0]
+        return f"{prio} {weight} {port} {target}", {"target": target, "port": port}
+    if rtype == 257 and rdlen > 2:
+        tag = raw[2:2 + raw[1]].decode("ascii", "replace")
+        return f'{raw[0]} {tag} "{raw[2 + raw[1]:].decode("utf-8", "replace")}"', {}
+    return raw.hex(), {}
+
+
+def parse_dns(data):
+    """Parse a DNS/mDNS response. Returns (rcode, truncated, records)."""
+    flags, qd, an, ns, ar = struct.unpack(">HHHHH", data[2:12])
+    pos = 12
+    for _ in range(qd):
+        _, pos = _read_name(data, pos)
+        pos += 4
+    records = []
+    for i in range(an + ns + ar):
+        name, pos = _read_name(data, pos)
+        rtype, _, ttl, rdlen = struct.unpack(">HHIH", data[pos:pos + 10])
+        pos += 10
+        text, extra = _rdata(data, pos, rtype, rdlen)
+        records.append(dict(extra, name=name, type=RTYPE_NAMES.get(rtype, str(rtype)), ttl=ttl,
+                            data=text, section="answer" if i < an else "extra"))
+        pos += rdlen
+    return flags & 0xF, bool(flags & 0x0200), records
+
+
+def dns_query(name, rtype, server, port=53, timeout=2.0, mdns=False):
+    """One DNS question. Returns {"rcode", "records", "ms"} or {"error": text}."""
+    packet = build_query([(name, RTYPES[rtype])], mdns)
+    started = time.monotonic()
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.settimeout(timeout)
             s.sendto(packet, (server, port))
-            data, _ = s.recvfrom(4096)
-        qd, an, ns, ar = struct.unpack(">HHHH", data[4:12])
-        pos = 12
-        for _ in range(qd):
-            _, pos = _read_name(data, pos)
-            pos += 4
-        for _ in range(an + ns + ar):
-            _, pos = _read_name(data, pos)
-            rtype, _, _, rdlen = struct.unpack(">HHIH", data[pos:pos + 10])
-            pos += 10
-            if rtype == 12:
-                return _read_name(data, pos)[0].rstrip(".") or None
-            pos += rdlen
-    except (OSError, ValueError, IndexError, struct.error):
-        pass
+            while True:
+                data, _ = s.recvfrom(4096)
+                if mdns or data[:2] == packet[:2]:
+                    break
+        rcode, truncated, records = parse_dns(data)
+        if truncated and not mdns:  # answer too big for UDP: repeat over TCP
+            with socket.create_connection((server, port), timeout=timeout) as s:
+                s.sendall(struct.pack(">H", len(packet)) + packet)
+                f = s.makefile("rb")
+                size = struct.unpack(">H", f.read(2))[0]
+                rcode, _, records = parse_dns(f.read(size))
+        return {"rcode": RCODES.get(rcode, str(rcode)), "records": records,
+                "ms": (time.monotonic() - started) * 1000}
+    except socket.timeout:
+        return {"error": "timed out"}
+    except (OSError, ValueError, IndexError, struct.error) as e:
+        return {"error": str(e) or type(e).__name__}
+
+
+def ptr_query(ip, server, port, timeout=1.0, mdns=False):
+    """Reverse (PTR) lookup of ip against a DNS server or an mDNS responder."""
+    reply = dns_query(ipaddress.ip_address(ip).reverse_pointer, "PTR", server, port, timeout, mdns)
+    for record in reply.get("records", []):
+        if record["type"] == "PTR":
+            return record["data"].rstrip(".") or None
     return None
 
 

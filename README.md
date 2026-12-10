@@ -128,10 +128,10 @@ Build once on any machine, then copy the `.whl` from `dist/` to the target machi
 
 ```
 uv build            # or: python -m build
-pipx install n0itall-0.3.0-py3-none-any.whl
+pipx install n0itall-0.3.1-py3-none-any.whl
 ```
 
-Plain pip works too: `python -m pip install n0itall-0.3.0-py3-none-any.whl`
+Plain pip works too: `python -m pip install n0itall-0.3.1-py3-none-any.whl`
 (on Windows: `py -m pip install ...`).
 
 ### Without installing

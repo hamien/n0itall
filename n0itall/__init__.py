@@ -13,7 +13,7 @@ from .update import check_now, startup_check
 from .wol import wake_on_lan
 from .ui import BANNER, CYAN, DIM, c, choose
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 # ───────────────────────────── main menu ────────────────────────────────────
 

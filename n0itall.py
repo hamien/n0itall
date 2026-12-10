@@ -22,7 +22,7 @@ def c(text, code):
     return f"\033[{code}m{text}\033[0m" if USE_COLOR else text
 
 
-RED, GREEN, YELLOW, CYAN, DIM, BOLD = "31", "1;32", "33", "36", "2", "1"
+RED, YELLOW, CYAN, DIM, BOLD = "31", "33", "36", "2", "1"
 
 BANNER = r"""
          ___  _ _    ____  _ _
@@ -293,16 +293,6 @@ def vendor(mac):
     return "(private/randomized MAC)" if int(mac[:2], 16) & 0x02 else ""
 
 
-def os_guess(ttl):
-    if ttl is None:
-        return ""
-    if ttl <= 64:
-        return "Linux/Unix/Apple"
-    if ttl <= 128:
-        return "Windows"
-    return "Network gear"
-
-
 # ───────────────────────────── network scanner ──────────────────────────────
 
 
@@ -310,7 +300,6 @@ class Scanner:
     def __init__(self, interfaces):
         self.interfaces = interfaces
         self.self_ips = {i["ip"]: i for i in interfaces}
-        self.gateways = {i["gateway"] for i in interfaces if i["gateway"]}
         self.servers = nameservers()
 
     def on_link(self, ip):
@@ -322,10 +311,9 @@ class Scanner:
             return {
                 "ip": ip, "mac": self.self_ips[ip]["mac"], "name": socket.gethostname(),
                 "src": "local", "rtt": 0.0, "ttl": None, "ports": [],
-                "tags": ["this device"],
             }
         rtt, ttl = ping(ip)
-        up, mac, tags = rtt is not None, None, []
+        up, mac = rtt is not None, None
         local = self.on_link(ip)
         if local:
             mac, state = neighbor(ip)
@@ -336,7 +324,6 @@ class Scanner:
                 mac, state = neighbor(ip)
             if not up and mac and state == "REACHABLE":
                 up = True
-                tags.append("no ping reply")
             if not up:
                 return None  # on-link and no ARP answer: nothing there
         ports, responded = tcp_probe(ip)
@@ -344,12 +331,9 @@ class Scanner:
             if not responded:
                 return None
             up = True
-            tags.append("no ping reply")
         name, src = resolve_name(ip, self.servers)
-        if ip in self.gateways:
-            tags.insert(0, "gateway")
         return {"ip": ip, "mac": mac, "name": name, "src": src, "rtt": rtt,
-                "ttl": ttl, "ports": ports, "tags": tags}
+                "ttl": ttl, "ports": ports}
 
 
 def parse_ip(text):
@@ -374,7 +358,9 @@ def hosts_of(network):
 
 
 MAX_HOSTS = 65536
-COLS = "{:<15}  {:<17}  {:<30}  {:<26}  {:>8}  {}"
+COLS = " {:<15}  {:<17}  {:<24}  {:<30}  {:<26}  {:>8}  {:>3} "
+RULE = "─" * 137
+ZEBRA = "48;5;236"  # background for every other row
 
 
 def fit(text, width):
@@ -422,13 +408,13 @@ def network_scanner():
         print(c(f"Range too large ({total} addresses, max {MAX_HOSTS}).", RED))
         return
 
-    search = ask("Highlight device names containing (optional, Enter to skip)").lower()
+    search = ask("Only show rows whose name or vendor contains (optional, Enter for all)").lower()
 
     scanner = Scanner(interfaces)
     targets = (ipaddress.IPv4Address(n) for n in range(int(first), int(last) + 1))
     print(f"\nScanning {c(f'{first} - {last}', BOLD)} ({total} addresses) ... Ctrl-C to stop\n")
-    print(c(COLS.format("IP", "MAC", "NAME", "VENDOR", "RTT", "DETAILS"), BOLD))
-    print(c("─" * 118, DIM))
+    print(c(COLS.format("IP", "MAC", "OPEN", "NAME", "VENDOR", "RTT", "TTL"), BOLD))
+    print(c(RULE, DIM))
 
     found = matches = done = 0
     started = time.monotonic()
@@ -438,40 +424,41 @@ def network_scanner():
         for ip, host in zip(range(int(first), int(last) + 1), pool.map(scanner.probe, targets)):
             done += 1
             ip = ipaddress.IPv4Address(ip)
-            if host is None:
-                print(c(f"{str(ip):<15}  no host", RED))
+            name = maker = ""
+            if host is not None:
+                found += 1
+                name = host["name"] or ""
+                maker = vendor(host["mac"])
+            hit = search in name.lower() or search in maker.lower()  # "" matches all
+            if host is None or not hit:
+                # Empty or filtered-out addresses get no row, just a transient progress line.
+                if USE_COLOR:
+                    print(c(f"\r\033[K  checked {done}/{total} ...", DIM), end="", flush=True)
                 continue
-            found += 1
-            name = host["name"] or ""
-            details = list(host["tags"])
-            if host["src"] in ("mdns", "netbios"):
-                details.append(f"name via {host['src']}")
-            if guess := os_guess(host["ttl"]):
-                details.append(f"ttl {host['ttl']} ~{guess}")
-            if host["ports"]:
-                details.append("open: " + " ".join(f"{p}/{PORTS[p]}" for p in host["ports"]))
+            if USE_COLOR:
+                print("\r\033[K", end="")
+            matches += 1
             row = COLS.format(
                 str(ip),
                 host["mac"] or "-",
+                fit(", ".join(map(str, host["ports"])) or "-", 24),
                 fit(name or "-", 30),
-                fit(vendor(host["mac"]) or "-", 26),
+                fit(maker or "-", 26),
                 f"{host['rtt']:.1f} ms" if host["rtt"] is not None else "-",
-                " | ".join(details),
+                host["ttl"] if host["ttl"] is not None else "-",
             )
-            if search and search in name.lower():
-                matches += 1
-                print(c(row, GREEN))
-            else:
-                print(row)
+            print(c(row, ZEBRA) if matches % 2 == 0 else row)
     except KeyboardInterrupt:
         print(c("\nScan interrupted.", YELLOW))
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
+        if USE_COLOR:
+            print("\r\033[K", end="")
 
-    print(c("─" * 118, DIM))
+    print(c(RULE, DIM))
     summary = f"{found} host(s) found in {done}/{total} addresses, {time.monotonic() - started:.1f}s"
     if search:
-        summary += f", {matches} name match(es) for '{search}'"
+        summary += f", {matches} shown matching '{search}'"
     print(c(summary, BOLD))
 
 

@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """n0it@ll - a simple terminal networking toolkit (stdlib only, no root needed)."""
 
+import errno
+import gzip
 import ipaddress
 import json
 import os
+import platform
 import re
 import selectors
 import socket
@@ -14,6 +17,18 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 # ───────────────────────────── terminal helpers ─────────────────────────────
+
+__version__ = "0.1.0"
+
+SYSTEM = platform.system()  # "Linux", "Darwin" (macOS) or "Windows"
+
+if SYSTEM == "Windows":
+    os.system("")  # switches the legacy console into ANSI escape-code mode
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
 
 USE_COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
 
@@ -55,7 +70,8 @@ def choose(title, options):
 def run(cmd, timeout=10):
     try:
         return subprocess.run(
-            cmd, capture_output=True, text=True, timeout=timeout
+            cmd, capture_output=True, text=True, errors="replace", timeout=timeout,
+            stdin=subprocess.DEVNULL,
         ).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -64,61 +80,161 @@ def run(cmd, timeout=10):
 # ───────────────────────────── local network info ───────────────────────────
 
 
-def iface_mac(name):
-    try:
-        with open(f"/sys/class/net/{name}/address") as f:
-            mac = f.read().strip()
-        return mac if mac and mac != "00:00:00:00:00:00" else None
-    except OSError:
+def norm_mac(text):
+    """Normalise aa-bb-.. / a:b:.. style MACs to aa:bb:cc:dd:ee:ff, else None."""
+    parts = re.split(r"[:-]", text.strip())
+    if len(parts) != 6:
         return None
+    try:
+        mac = ":".join(f"{int(p, 16):02x}" for p in parts)
+    except ValueError:
+        return None
+    return None if mac in ("00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff") else mac
 
 
-def local_interfaces():
-    """IPv4 interfaces: [{name, ip, network, mac}] with the default-route one first."""
+def _iface(name, ip, prefix, mac):
+    iface = ipaddress.ip_interface(f"{ip}/{prefix}")
+    return {"name": name, "ip": iface.ip, "network": iface.network, "mac": mac}
+
+
+def _linux_interfaces():
     try:
         addrs = json.loads(run(["ip", "-j", "-4", "addr", "show", "scope", "global"]) or "[]")
         routes = json.loads(run(["ip", "-j", "-4", "route", "show", "default"]) or "[]")
     except json.JSONDecodeError:
-        addrs, routes = [], []
-    default_dev = routes[0].get("dev") if routes else None
-    gateway = routes[0].get("gateway") if routes else None
+        return [], None
     out = []
     for a in addrs:
+        try:
+            with open(f"/sys/class/net/{a['ifname']}/address") as f:
+                mac = norm_mac(f.read())
+        except OSError:
+            mac = None
         for info in a.get("addr_info", []):
-            if info.get("family") != "inet":
-                continue
-            iface = ipaddress.ip_interface(f"{info['local']}/{info['prefixlen']}")
-            out.append({
-                "name": a["ifname"],
-                "ip": iface.ip,
-                "network": iface.network,
-                "mac": iface_mac(a["ifname"]),
-                "gateway": ipaddress.ip_address(gateway)
-                if gateway and a["ifname"] == default_dev else None,
-            })
-    out.sort(key=lambda i: i["name"] != default_dev)
+            if info.get("family") == "inet":
+                out.append(_iface(a["ifname"], info["local"], info["prefixlen"], mac))
+    return out, (routes[0].get("dev") if routes else None)
+
+
+def _mac_interfaces():
+    out, name, mac, pending = [], None, None, []
+
+    def flush():
+        out.extend(_iface(name, ip, prefix, mac) for ip, prefix in pending)
+
+    for line in run(["ifconfig"]).splitlines():
+        if line and not line[0].isspace():
+            flush()
+            name, mac, pending = line.split(":")[0], None, []
+        elif m := re.match(r"\s+ether\s+(\S+)", line):
+            mac = norm_mac(m.group(1))
+        elif m := re.match(r"\s+inet\s+(\S+)\s+netmask\s+0x([0-9a-fA-F]{8})", line):
+            if not m.group(1).startswith("127."):
+                pending.append((m.group(1), bin(int(m.group(2), 16)).count("1")))
+    flush()
+    m = re.search(r"interface:\s*(\S+)", run(["route", "-n", "get", "default"]))
+    return out, (m.group(1) if m else None)
+
+
+_WIN_SCRIPT = (
+    "$ErrorActionPreference='SilentlyContinue';"
+    "@{addrs=@(Get-NetIPAddress -AddressFamily IPv4 | Select-Object IPAddress,PrefixLength,InterfaceAlias,InterfaceIndex);"
+    "adapters=@(Get-NetAdapter | Select-Object MacAddress,ifIndex);"
+    "routes=@(Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object ifIndex);"
+    "dns=@(Get-DnsClientServerAddress -AddressFamily IPv4 | ForEach-Object { $_.ServerAddresses })}"
+    " | ConvertTo-Json -Depth 4 -Compress"
+)
+_win_cache = None
+
+
+def _windows_info():
+    global _win_cache
+    if _win_cache is None:
+        try:
+            _win_cache = json.loads(run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", _WIN_SCRIPT],
+                timeout=30) or "{}")
+        except json.JSONDecodeError:
+            _win_cache = {}
+    return _win_cache
+
+
+def _windows_interfaces():
+    info = _windows_info()
+    macs = {a.get("ifIndex"): norm_mac(a.get("MacAddress") or "")
+            for a in info.get("adapters") or []}
+    out = []
+    for a in info.get("addrs") or []:
+        ip = a.get("IPAddress", "")
+        if ip.startswith(("127.", "169.254.")):
+            continue
+        out.append(dict(_iface(a.get("InterfaceAlias", "?"), ip, a.get("PrefixLength", 24),
+                               macs.get(a.get("InterfaceIndex"))),
+                        index=a.get("InterfaceIndex")))
+    routes = info.get("routes") or []
+    default_index = routes[0].get("ifIndex") if routes else None
+    default = next((i["name"] for i in out if i["index"] == default_index), None)
+    return out, default
+
+
+def local_interfaces():
+    """IPv4 interfaces: [{name, ip, network, mac}] with the default-route one first."""
+    finder = {"Linux": _linux_interfaces, "Darwin": _mac_interfaces,
+              "Windows": _windows_interfaces}.get(SYSTEM, _linux_interfaces)
+    try:
+        out, default = finder()
+    except (ValueError, KeyError, TypeError, AttributeError):
+        out, default = [], None
+    if not out:
+        # Last resort: ask the OS which source address it would route from
+        # (no packet is sent) and assume a /24 around it.
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect(("192.0.2.1", 9))
+                out = [_iface("default (assumed /24)", s.getsockname()[0], 24, None)]
+        except OSError:
+            pass
+    out.sort(key=lambda i: i["name"] != default)
     return out
 
 
 # ───────────────────────────── probes ───────────────────────────────────────
 
-PING_RE = re.compile(r"ttl=(\d+).*?time=([\d.]+)")
+TTL_RE = re.compile(r"ttl[=:](\d+)", re.I)
+TIME_RE = re.compile(r"time[=<]([\d.]+)", re.I)
+PING_CMD = {
+    "Windows": ["ping", "-n", "1", "-w", "1000"],
+    "Darwin": ["ping", "-n", "-c", "1", "-W", "1000"],
+}.get(SYSTEM, ["ping", "-n", "-c", "2", "-i", "0.3", "-W", "1"])
 
 
 def ping(ip):
     """Returns (rtt_ms, ttl) or (None, None)."""
-    out = run(["ping", "-n", "-c", "2", "-i", "0.3", "-W", "1", str(ip)], timeout=5)
-    m = PING_RE.search(out)
-    return (float(m.group(2)), int(m.group(1))) if m else (None, None)
+    out = run(PING_CMD + [str(ip)], timeout=5)
+    ttl = TTL_RE.search(out)  # only real echo replies carry a TTL
+    if not ttl:
+        return None, None
+    rtt = TIME_RE.search(out)
+    return (float(rtt.group(1)) if rtt else 0.0), int(ttl.group(1))
 
 
 def neighbor(ip):
-    """Kernel ARP table lookup. Returns (mac, state)."""
-    tokens = run(["ip", "neigh", "show", "to", str(ip)]).split()
-    if not tokens:
-        return None, None
-    mac = tokens[tokens.index("lladdr") + 1] if "lladdr" in tokens else None
-    return mac, tokens[-1]
+    """ARP table lookup. Returns (mac, state)."""
+    if SYSTEM == "Linux":
+        tokens = run(["ip", "neigh", "show", "to", str(ip)]).split()
+        if not tokens:
+            return None, None
+        mac = norm_mac(tokens[tokens.index("lladdr") + 1]) if "lladdr" in tokens else None
+        return mac, tokens[-1]
+    # macOS: "? (10.0.0.1) at a:b:c:d:e:f on en0"; Windows: "10.0.0.1  aa-bb-cc-dd-ee-ff  dynamic"
+    out = run(["arp", "-a", str(ip)] if SYSTEM == "Windows" else ["arp", "-n", str(ip)])
+    for line in out.splitlines():
+        tokens = line.replace("(", " ").replace(")", " ").split()
+        if str(ip) in tokens:
+            for token in tokens:
+                if mac := norm_mac(token):
+                    return mac, "REACHABLE"
+    return None, None
 
 
 PORTS = {
@@ -127,6 +243,9 @@ PORTS = {
     3389: "rdp", 5000: "upnp", 5900: "vnc", 8009: "cast", 8080: "http-alt",
     9100: "printer", 62078: "iphone",
 }
+
+
+REFUSED = {errno.ECONNREFUSED, getattr(errno, "WSAECONNREFUSED", errno.ECONNREFUSED)}
 
 
 def tcp_probe(ip, timeout=0.6):
@@ -148,7 +267,7 @@ def tcp_probe(ip, timeout=0.6):
             if err == 0:
                 open_ports.append(key.data)
                 responded = True
-            elif err == 111:  # ECONNREFUSED: closed port, but a live host answered
+            elif err in REFUSED:  # ECONNREFUSED: closed port, but a live host answered
                 responded = True
             sel.unregister(key.fileobj)
             key.fileobj.close()
@@ -235,6 +354,8 @@ def netbios_name(ip, timeout=1.0):
 
 
 def nameservers():
+    if SYSTEM == "Windows":
+        return [s for s in _windows_info().get("dns") or [] if isinstance(s, str) and ":" not in s]
     servers = []
     try:
         with open("/etc/resolv.conf") as f:
@@ -261,12 +382,7 @@ def resolve_name(ip, servers):
 
 # ───────────────────────────── MAC vendor lookup ────────────────────────────
 
-OUI_FILES = [
-    "/usr/share/hwdata/oui.txt",
-    "/usr/share/ieee-data/oui.txt",
-    "/var/lib/ieee-data/oui.txt",
-    "/usr/share/misc/oui.txt",
-]
+OUI_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "oui.tsv.gz")
 _oui = None
 
 
@@ -276,16 +392,13 @@ def vendor(mac):
         return ""
     if _oui is None:
         _oui = {}
-        for path in OUI_FILES:
-            try:
-                with open(path, encoding="utf-8", errors="replace") as f:
-                    for line in f:
-                        if "(hex)" in line:
-                            prefix, _, name = line.partition("(hex)")
-                            _oui[prefix.strip().replace("-", "").upper()] = name.strip()
-                break
-            except OSError:
-                continue
+        try:
+            with gzip.open(OUI_FILE, "rt", encoding="utf-8") as f:
+                for line in f:
+                    prefix, _, name = line.rstrip("\n").partition("\t")
+                    _oui[prefix] = name
+        except OSError:
+            pass
     name = _oui.get(mac.replace(":", "").upper()[:6])
     if name:
         return name
@@ -481,8 +594,12 @@ def main():
         print()
 
 
-if __name__ == "__main__":
+def cli():
     try:
         main()
     except (KeyboardInterrupt, EOFError):
         print()
+
+
+if __name__ == "__main__":
+    cli()

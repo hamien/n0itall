@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "n0itall"
+version = "0.1.0"
+description = "n0it@ll - a simple terminal networking toolkit"
+readme = "README.md"
+requires-python = ">=3.8"
+dependencies = []
+
+[project.scripts]
+n0itall = "n0itall:cli"
+
+[tool.setuptools]
+packages = ["n0itall"]
+
+[tool.setuptools.package-data]
+n0itall = ["oui.tsv.gz"]

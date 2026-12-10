@@ -1,1 +1,10 @@
-n0itall.py
+#!/usr/bin/env python3
+"""Run n0it@ll straight from a source checkout (no install needed)."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+from n0itall import cli  # noqa: E402
+
+cli()

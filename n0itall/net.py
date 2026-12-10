@@ -307,7 +307,7 @@ def _rdata(data, pos, rtype, rdlen):
     if rtype in (2, 5, 12):
         return _read_name(data, pos)[0], {}
     if rtype == 15:
-        return f"{struct.unpack('>H', raw[:2])[0]} {_read_name(data, pos + 2)[0]}", {}
+        return f"{struct.unpack('>H', raw[:2])[0]} {_read_name(data, pos + 2)[0] or '.'}", {}
     if rtype == 16:
         parts, i = [], 0
         while i < rdlen:

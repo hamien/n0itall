@@ -58,7 +58,8 @@ def dns_lookup():
             status = c(f"{reply['rcode']}, {reply['ms']:.0f} ms", DIM)
             if not found:
                 note = "no records" if reply["rcode"] == "NOERROR" else reply["rcode"]
-                print(f"   {c(f'{rtype:<6}', CYAN)} {c(note, YELLOW)}  {status}")
+                timing = c(f"{reply['ms']:.0f} ms", DIM)
+                print(f"   {c(f'{rtype:<6}', CYAN)} {c(note, YELLOW)}  {timing}")
                 answers[server].add(f"{rtype}:{note}")
             for i, r in enumerate(found):
                 print(f"   {c(format(r['type'], '<6'), CYAN)} {r['ttl']:>6}  {r['data']}"

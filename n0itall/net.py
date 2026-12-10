@@ -9,6 +9,7 @@ import re
 import selectors
 import socket
 import struct
+import threading
 import time
 
 from .ui import SYSTEM, run
@@ -191,7 +192,26 @@ def neighbor(ip):
             for token in tokens:
                 if mac := norm_mac(token):
                     return mac, "REACHABLE"
-    return None, None
+    # Single-address lookups vary between OS versions; fall back to the whole table.
+    mac = _arp_table().get(str(ip))
+    return (mac, "REACHABLE") if mac else (None, None)
+
+
+_ARP_LINE = re.compile(r"\(?(\d{1,3}(?:\.\d{1,3}){3})\)?\s+(?:at\s+)?([0-9A-Fa-f]{1,2}(?:[:-][0-9A-Fa-f]{1,2}){5})")
+_arp_cache = {"at": 0.0, "table": {}}
+_arp_lock = threading.Lock()
+
+
+def _arp_table():
+    """Whole ARP table as {ip: mac}, re-read at most every 2 seconds."""
+    with _arp_lock:
+        if time.monotonic() - _arp_cache["at"] > 2:
+            table = {}
+            for ip, mac in _ARP_LINE.findall(run(["arp", "-a"])):
+                if mac := norm_mac(mac):
+                    table[ip] = mac
+            _arp_cache.update(at=time.monotonic(), table=table)
+        return _arp_cache["table"]
 
 
 PORTS = {

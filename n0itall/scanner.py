@@ -1,6 +1,7 @@
 """Local network scanner."""
 
 import ipaddress
+import shutil
 import socket
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -74,8 +75,18 @@ def hosts_of(network):
 
 
 MAX_HOSTS = 65536
-COLS = " {:<15}  {:<17}  {:<24}  {:<30}  {:<26}  {:>8}  {:>3} "
-RULE = "─" * 137
+TTL_KEY = " TTL key:  64 or less = Linux/macOS/phones/embedded  |  65-128 = Windows  |  above 128 = network gear"
+
+
+def layout():
+    """Column widths that fit the terminal: (format_string, open_w, name_w, vendor_w, total)."""
+    width = shutil.get_terminal_size((138, 24)).columns
+    flexible = width - 1 - 57  # 57 = IP, MAC, RTT, TTL and the spacing; 1 spare avoids wrapping
+    open_w = max(10, min(24, flexible * 26 // 100))
+    vendor_w = max(10, min(26, flexible * 34 // 100))
+    name_w = max(14, min(30, flexible - open_w - vendor_w))
+    cols = f" {{:<15}}  {{:<17}}  {{:<{open_w}}}  {{:<{name_w}}}  {{:<{vendor_w}}}  {{:>8}}  {{:>3}} "
+    return cols, open_w, name_w, vendor_w, 57 + open_w + name_w + vendor_w
 
 
 def network_scanner():
@@ -124,8 +135,11 @@ def network_scanner():
     scanner = Scanner(interfaces)
     targets = (ipaddress.IPv4Address(n) for n in range(int(first), int(last) + 1))
     print(f"\nScanning {c(f'{first} - {last}', BOLD)} ({total} addresses) ... Ctrl-C to stop\n")
-    print(c(COLS.format("IP", "MAC", "OPEN", "NAME", "VENDOR", "RTT", "TTL"), BOLD))
-    print(c(RULE, DIM))
+    cols, open_w, name_w, vendor_w, table_w = layout()
+    rule = "─" * table_w
+    print(c(TTL_KEY, DIM) + "\n")
+    print(c(cols.format("IP", "MAC", "OPEN", "NAME", "VENDOR", "RTT", "TTL"), BOLD))
+    print(c(rule, DIM))
 
     found = matches = done = 0
     results, complete = [], False
@@ -153,12 +167,12 @@ def network_scanner():
                 continue
             clear_line()
             matches += 1
-            row = COLS.format(
+            row = cols.format(
                 str(ip),
                 host["mac"] or "-",
-                fit(", ".join(map(str, host["ports"])) or "-", 24),
-                fit(name or "-", 30),
-                fit(maker or "-", 26),
+                fit(", ".join(map(str, host["ports"])) or "-", open_w),
+                fit(name or "-", name_w),
+                fit(maker or "-", vendor_w),
                 f"{host['rtt']:.1f} ms" if host["rtt"] is not None else "-",
                 host["ttl"] if host["ttl"] is not None else "-",
             )
@@ -170,7 +184,7 @@ def network_scanner():
         pool.shutdown(wait=False, cancel_futures=True)
         clear_line()
 
-    print(c(RULE, DIM))
+    print(c(rule, DIM))
     summary = f"{found} host(s) found in {done}/{total} addresses, {time.monotonic() - started:.1f}s"
     if search:
         summary += f", {matches} shown matching '{search}'"

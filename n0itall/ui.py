@@ -25,7 +25,7 @@ def c(text, code):
 
 
 RED, GREEN, YELLOW, CYAN, DIM, BOLD = "31", "32", "33", "36", "2", "1"
-ZEBRA = "48;5;236"  # background for every other table row
+ZEBRA = "48;5;239"  # background for every other table row
 
 BANNER = r"""
          ___  _ _    ____  _ _

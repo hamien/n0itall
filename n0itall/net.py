@@ -76,7 +76,7 @@ _WIN_SCRIPT = (
     "$ErrorActionPreference='SilentlyContinue';"
     "@{addrs=@(Get-NetIPAddress -AddressFamily IPv4 | Select-Object IPAddress,PrefixLength,InterfaceAlias,InterfaceIndex);"
     "adapters=@(Get-NetAdapter | Select-Object MacAddress,ifIndex);"
-    "routes=@(Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object ifIndex);"
+    "routes=@(Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object ifIndex,NextHop);"
     "dns=@(Get-DnsClientServerAddress -AddressFamily IPv4 | ForEach-Object { $_.ServerAddresses })}"
     " | ConvertTo-Json -Depth 4 -Compress"
 )
@@ -113,6 +113,21 @@ def _windows_interfaces():
     return out, default
 
 
+def default_gateway():
+    """IPv4 address of the default router as text, or None."""
+    try:
+        if SYSTEM == "Linux":
+            routes = json.loads(run(["ip", "-j", "-4", "route", "show", "default"]) or "[]")
+            return routes[0].get("gateway") if routes else None
+        if SYSTEM == "Darwin":
+            m = re.search(r"gateway:\s*(\S+)", run(["route", "-n", "get", "default"]))
+            return m.group(1) if m else None
+        routes = _windows_info().get("routes") or []
+        return (routes[0].get("NextHop") if routes else None) or None
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def local_interfaces():
     """IPv4 interfaces: [{name, ip, network, mac}] with the default-route one first."""
     finder = {"Linux": _linux_interfaces, "Darwin": _mac_interfaces,
@@ -144,9 +159,15 @@ PING_CMD = {
 }.get(SYSTEM, ["ping", "-n", "-c", "2", "-i", "0.3", "-W", "1"])
 
 
-def ping(ip):
-    """Returns (rtt_ms, ttl) or (None, None)."""
-    out = run(PING_CMD + [str(ip)], timeout=5)
+PING_ONCE = {
+    "Windows": ["ping", "-n", "1", "-w", "1000"],
+    "Darwin": ["ping", "-n", "-c", "1", "-W", "1000"],
+}.get(SYSTEM, ["ping", "-n", "-c", "1", "-W", "1"])
+
+
+def ping(ip, once=False):
+    """Returns (rtt_ms, ttl) or (None, None). once=True sends a single probe."""
+    out = run((PING_ONCE if once else PING_CMD) + [str(ip)], timeout=5)
     ttl = TTL_RE.search(out)  # only real echo replies carry a TTL
     if not ttl:
         return None, None

@@ -50,6 +50,8 @@ def choose(title, options):
         print(f"  {c(str(i), CYAN)}) {label}")
     while True:
         answer = ask("Select", "1")
+        if answer.lower() in ("q", "quit") and options[-1][1] is None:
+            return None
         if answer.isdigit() and 1 <= int(answer) <= len(options):
             return options[int(answer) - 1][1]
         print(c("  Invalid choice.", RED))

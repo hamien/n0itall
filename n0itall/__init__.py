@@ -1,6 +1,7 @@
 """n0it@ll - a simple terminal networking toolkit (stdlib only, no root needed)."""
 
 from .discovery import service_discovery
+from .pingmon import ping_monitor
 from .portscan import port_scanner
 from .scanner import network_scanner
 from .ui import BANNER, CYAN, DIM, c, choose
@@ -13,6 +14,7 @@ TOOLS = [
     ("Local network scanner", network_scanner),
     ("Port scanner", port_scanner),
     ("Service discovery (mDNS / UPnP)", service_discovery),
+    ("Ping monitor", ping_monitor),
 ]
 
 

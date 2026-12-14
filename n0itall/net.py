@@ -223,6 +223,62 @@ PORTS = {
 
 
 REFUSED = {errno.ECONNREFUSED, getattr(errno, "WSAECONNREFUSED", errno.ECONNREFUSED)}
+# stdio, the interpreter, and a ping or arp subprocess still need descriptors
+_FD_RESERVE = 64
+
+
+def file_limit():
+    """Soft open-file limit for this process."""
+    try:
+        import resource
+        soft, _ = resource.getrlimit(resource.RLIMIT_NOFILE)
+    except (ImportError, OSError, ValueError):
+        return 512  # no rlimit here (Windows); stay under the C runtime default
+    if soft == resource.RLIM_INFINITY:
+        return 8192
+    return max(64, int(soft))
+
+
+def _fd_room(limit=None):
+    limit = file_limit() if limit is None else limit
+    return max(8, limit - _FD_RESERVE)
+
+
+def parallel_budget(per_task, cap, limit=None):
+    """How many tasks that each hold `per_task` descriptors may run at once."""
+    per_task = max(1, per_task)
+    return max(1, min(cap, _fd_room(limit) // per_task))
+
+
+def scan_workers(hosts, limit=None):
+    """Host probes that can run together without exhausting the open-file limit.
+
+    Each probe holds one socket per common port plus a selector. A pool of 96
+    on a Mac (default soft limit 256) opens around 1,800 sockets and dies with
+    "Too many open files".
+    """
+    return parallel_budget(len(PORTS) + 1, min(96, max(1, hosts)), limit)
+
+
+def connect_fanout(n_ports, batch_cap=200, worker_cap=8, limit=None):
+    """(batch size, workers) so parallel connects stay under the open-file limit.
+
+    batch_cap stays at 200 because Windows select() cannot wait on more.
+    """
+    n_ports = max(1, n_ports)
+    room = _fd_room(limit)
+    workers = min(worker_cap, n_ports)
+    batch = min(batch_cap, n_ports, max(1, room // workers - 1))
+    while workers > 1 and workers * (batch + 1) > room:
+        workers -= 1
+        batch = min(batch_cap, n_ports, max(1, room // workers - 1))
+    return batch, workers
+
+
+def _too_many_files(exc):
+    if exc.errno in (errno.EMFILE, getattr(errno, "ENFILE", errno.EMFILE)):
+        return True
+    return getattr(exc, "winerror", None) == 10024  # WSAEMFILE
 
 
 def tcp_connect_many(ip, ports, timeout=0.6):
@@ -230,30 +286,42 @@ def tcp_connect_many(ip, ports, timeout=0.6):
 
     Returns (open_ports, refused_ports); anything in neither list timed out
     (filtered). Keep batches under ~200 ports (Windows select() limit).
+    Stops opening sockets if the process is out of file descriptors and
+    returns whatever it already learned, instead of raising.
     """
-    sel = selectors.DefaultSelector()
+    try:
+        sel = selectors.DefaultSelector()
+    except OSError:
+        return [], []
     open_ports, refused = [], []
-    for port in ports:
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.setblocking(False)
-        try:
-            s.connect_ex((str(ip), port))
-            sel.register(s, selectors.EVENT_WRITE, port)
-        except OSError:
-            s.close()
-    deadline = time.monotonic() + timeout
-    while sel.get_map() and (left := deadline - time.monotonic()) > 0:
-        for key, _ in sel.select(left):
-            err = key.fileobj.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
-            if err == 0:
-                open_ports.append(key.data)
-            elif err in REFUSED:  # closed port, but a live host answered
-                refused.append(key.data)
-            sel.unregister(key.fileobj)
+    try:
+        for port in ports:
+            try:
+                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            except OSError as exc:
+                if _too_many_files(exc):
+                    break
+                continue
+            s.setblocking(False)
+            try:
+                s.connect_ex((str(ip), port))
+                sel.register(s, selectors.EVENT_WRITE, port)
+            except OSError:
+                s.close()
+        deadline = time.monotonic() + timeout
+        while sel.get_map() and (left := deadline - time.monotonic()) > 0:
+            for key, _ in sel.select(left):
+                err = key.fileobj.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+                if err == 0:
+                    open_ports.append(key.data)
+                elif err in REFUSED:  # closed port, but a live host answered
+                    refused.append(key.data)
+                sel.unregister(key.fileobj)
+                key.fileobj.close()
+    finally:
+        for key in list(sel.get_map().values()):
             key.fileobj.close()
-    for key in list(sel.get_map().values()):
-        key.fileobj.close()
-    sel.close()
+        sel.close()
     return sorted(open_ports), sorted(refused)
 
 

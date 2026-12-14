@@ -6,7 +6,7 @@ import socket
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from .net import local_interfaces, nameservers, neighbor, ping, resolve_name, tcp_probe, vendor
+from .net import local_interfaces, nameservers, neighbor, ping, resolve_name, scan_workers, tcp_probe, vendor
 from . import store
 from .ui import BOLD, CYAN, DIM, GREEN, RED, YELLOW, ask, c, choose, clear_line, fit, progress, zebra
 
@@ -144,7 +144,8 @@ def network_scanner():
     found = matches = done = 0
     results, complete = [], False
     started = time.monotonic()
-    pool = ThreadPoolExecutor(max_workers=min(96, total))
+    # Sized from the open-file limit: each probe holds one socket per common port.
+    pool = ThreadPoolExecutor(max_workers=scan_workers(total))
     try:
         # map() yields in submission order, so rows stream out sorted by IP.
         for ip, host in zip(range(int(first), int(last) + 1), pool.map(scanner.probe, targets)):
@@ -180,6 +181,8 @@ def network_scanner():
         complete = True
     except KeyboardInterrupt:
         print(c("\nScan interrupted.", YELLOW))
+    except OSError as exc:
+        print(c(f"\nScan stopped: {exc.strerror or exc}.", RED))
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
         clear_line()

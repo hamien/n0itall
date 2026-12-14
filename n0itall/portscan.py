@@ -6,7 +6,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from . import store
-from .net import PORTS, resolve_target, tcp_connect_many
+from .net import PORTS, connect_fanout, resolve_target, tcp_connect_many
 from .ui import BOLD, DIM, RED, YELLOW, ask, c, clear_line, fit, progress, zebra
 
 BATCH = 200
@@ -110,10 +110,11 @@ def port_scanner():
 
     label = ip if host["ip"] == ip else f"{host['ip']} ({ip})"
     print(f"\nScanning {c(label, BOLD)}, {len(ports)} port(s) ... Ctrl-C to stop\n")
-    batches = [ports[i:i + BATCH] for i in range(0, len(ports), BATCH)]
+    batch_size, workers = connect_fanout(len(ports), BATCH)
+    batches = [ports[i:i + batch_size] for i in range(0, len(ports), batch_size)]
     open_ports, refused, done = [], 0, 0
     started = time.monotonic()
-    pool = ThreadPoolExecutor(max_workers=8)
+    pool = ThreadPoolExecutor(max_workers=workers)
     try:
         for batch, (opened, closed) in zip(
                 batches, pool.map(lambda b: tcp_connect_many(ip, b, 1.0), batches)):
@@ -126,6 +127,10 @@ def port_scanner():
     except KeyboardInterrupt:
         clear_line()
         print(c("Scan interrupted.", YELLOW))
+        return
+    except OSError as exc:
+        clear_line()
+        print(c(f"Scan stopped: {exc.strerror or exc}.", RED))
         return
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
